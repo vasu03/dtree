@@ -26,6 +26,7 @@ typedef struct {
     bool show_hidden;
     bool show_permissions;
     bool use_color;
+    size_t max_depth;
 } DTreeOptions;
 
 typedef struct {
@@ -41,6 +42,7 @@ static int include_entry(const struct dirent *entry);
 static int include_visible_entry(const struct dirent *entry);
 static int build_path(const char *parent, const char *name, char **result);
 static int compare_entries(const struct dirent **a, const struct dirent **b);
+static int parse_depth(const char *value, size_t *result);
 static int print_tree(const char *path, size_t depth, const bool *ancestors, const DTreeOptions *options, DTreeStats *stats);
 
 static void print_help(void) {
@@ -50,11 +52,14 @@ static void print_help(void) {
          "  -h, --help  Show this help and exit\n"
          "  -a, --dot   Include hidden files and directories\n"
          "  -p, --perm  Show file and directory permissions\n"
+         "  -d N        Show up to N levels below the root (minimum: 1; default: 1)\n"
+         "              The attached form -d3 is also accepted\n"
          "  --          End options; treat the next argument as a directory\n"
          "\nExamples:\n"
          "  dtree\n"
          "  dtree --dot ~/projects\n"
          "  dtree -ap .\n"
+         "  dtree -d3 ~/projects\n"
          "  dtree -- -directory");
 }
 
@@ -62,7 +67,7 @@ int main(int argc, char **argv) {
     const char *root = NULL;
     bool end_options = false;
     bool show_help = false;
-    DTreeOptions options = {false, false, isatty(STDOUT_FILENO) != 0};
+    DTreeOptions options = {false, false, isatty(STDOUT_FILENO) != 0, DEFAULT_DEPTH};
     DTreeStats stats = {0};
     struct stat info;
 
@@ -84,6 +89,22 @@ int main(int argc, char **argv) {
                         case 'h': show_help = true; break;
                         case 'a': options.show_hidden = true; break;
                         case 'p': options.show_permissions = true; break;
+                        case 'd': {
+                            const char *value = arg + j + 1;
+                            if (*value == '\0') {
+                                if (i + 1 >= argc) {
+                                    fprintf(stderr, "dtree: -d requires a depth\nTry 'dtree --help'.\n");
+                                    return EXIT_FAILURE;
+                                }
+                                value = argv[++i];
+                            }
+                            if (parse_depth(value, &options.max_depth) != 0) {
+                                return EXIT_FAILURE;
+                            }
+                            // The rest of this argument belongs to the depth value.
+                            j = strlen(arg) - 1;
+                            break;
+                        }
                         default:
                             fprintf(stderr, "dtree: unknown option '-%c'\nTry 'dtree --help'.\n", arg[j]);
                             return EXIT_FAILURE;
@@ -131,12 +152,12 @@ int main(int argc, char **argv) {
 }
 
 /**
- * Print sorted entries up to the default depth. Each ancestor flag keeps a vertical
+ * Print sorted entries up to the requested depth. Each ancestor flag keeps a vertical
  * branch visible while that ancestor still has siblings to print.
  */
 static int print_tree(const char *path, size_t depth, const bool *ancestors,
                       const DTreeOptions *options, DTreeStats *stats) {
-    if (depth >= DEFAULT_DEPTH) {
+    if (depth >= options->max_depth) {
         return 0;
     }
 
@@ -149,7 +170,7 @@ static int print_tree(const char *path, size_t depth, const bool *ancestors,
         return -1;
     }
 
-    if (depth == SIZE_MAX) {
+    if (depth >= SIZE_MAX / sizeof(bool)) {
         fprintf(stderr, "dtree: directory nesting is too deep\n");
         free_entries(entries, count);
         return -1;
@@ -224,6 +245,34 @@ static int build_path(const char *parent, const char *name, char **result) {
     snprintf(buffer, length, "%s%s%s", parent, needs_separator ? "/" : "", name);
     *result = buffer;
     return 0;
+}
+
+/** Accept positive decimal depths without signs, whitespace, or overflow. */
+static int parse_depth(const char *value, size_t *result) {
+    size_t depth = 0;
+    if (*value == '\0') {
+        goto invalid;
+    }
+    for (size_t i = 0; value[i] != '\0'; i++) {
+        if (value[i] < '0' || value[i] > '9') {
+            goto invalid;
+        }
+        size_t digit = (size_t)(value[i] - '0');
+        if (depth > (SIZE_MAX - digit) / 10) {
+            goto invalid;
+        }
+        depth = depth * 10 + digit;
+    }
+    if (depth == 0) {
+        fprintf(stderr, "dtree: depth must be at least 1\n");
+        return -1;
+    }
+    *result = depth;
+    return 0;
+
+invalid:
+    fprintf(stderr, "dtree: invalid depth '%s': expected a positive integer in range\n", value);
+    return -1;
 }
 
 static int compare_entries(const struct dirent **a, const struct dirent **b) {

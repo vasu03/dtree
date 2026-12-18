@@ -45,6 +45,7 @@ dtree [options] [directory]
 | `-h`, `--help` | Show help and exit. |
 | `-a`, `--dot` | Include hidden files and directories, including `.git`. |
 | `-p`, `--perm` | Show file type and permissions, such as `[drwxr-xr-x]`. |
+| `-d N`, `-dN` | Show up to N levels below the root (minimum: 1; default: 1). |
 | `--` | End option parsing, allowing directory names that start with `-`. |
 
 ```sh
@@ -52,12 +53,16 @@ dtree                      # List the current directory
 dtree ~/projects           # List another directory
 dtree --dot --perm .       # Include hidden entries and permissions
 dtree -ap .                # Combine short flags
+dtree -d3 ~/projects       # Show up to three levels below the root
+dtree -a -d 2 .            # Include hidden entries up to two levels
 dtree -- -directory        # List a directory whose name starts with '-'
 ```
 
 The default depth is 1: only the selected directory's immediate children are
-shown. This also applies to `--dot` and `-a`; contents of child directories are
-not listed. Counts cover only the displayed entries.
+shown. Use `-d3` or `-d 3` to show three levels: children, grandchildren, and
+great-grandchildren. The root is level 0. The same depth limit applies to hidden
+and visible directories. Counts cover only the displayed entries. Depth must be
+a positive integer; repeated `-d` options use the last value. Zero is rejected.
 
 Hidden entries are excluded by default. `.` and `..` are always excluded.
 Directory symlinks inside the tree are displayed without following them; an
